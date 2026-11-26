@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuizForge – AI Quiz &amp; Flashcard Generator</title>
+<style>
+  :root{--bg:#f6f7fb;--card:#fff;--text:#1d2433;--muted:#6b7385;--primary:#5b5bd6;--ok:#1f9d55;--bad:#d64545;--border:#e3e6ef}
+  @media (prefers-color-scheme:dark){:root{--bg:#12141c;--card:#1b1e29;--text:#e8eaf2;--muted:#9aa1b5;--primary:#8b8bff;--ok:#3ecf7a;--bad:#ff6b6b;--border:#2c3040}}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text);line-height:1.5}
+  .wrap{max-width:760px;margin:0 auto;padding:24px 16px 64px}
+  h1{margin:0 0 4px;font-size:1.8rem} .sub{color:var(--muted);margin:0 0 24px}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:20px;margin-bottom:16px}
+  label{display:block;font-weight:600;margin:12px 0 4px;font-size:.9rem}
+  input,textarea,select{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font:inherit}
+  textarea{min-height:110px;resize:vertical}
+  .row{display:flex;gap:12px} .row>div{flex:1}
+  button{font:inherit;cursor:pointer;border:1px solid var(--border);background:var(--card);color:var(--text);padding:10px 16px;border-radius:8px}
+  button.primary{background:var(--primary);color:#fff;border-color:var(--primary);font-weight:600}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .tabs{display:flex;gap:8px;margin-bottom:16px}
+  .tabs button.active{background:var(--primary);color:#fff;border-color:var(--primary)}
+  .progress{height:6px;background:var(--border);border-radius:3px;overflow:hidden;margin-bottom:14px}
+  .progress div{height:100%;background:var(--primary);transition:width .3s}
+  .meta{display:flex;justify-content:space-between;color:var(--muted);font-size:.9rem;margin-bottom:8px}
+  .q{font-size:1.2rem;font-weight:600;margin:0 0 14px}
+  .opt{display:block;width:100%;text-align:left;margin-bottom:8px}
+  .opt.correct{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 15%,var(--card))}
+  .opt.wrong{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 15%,var(--card))}
+  .expl{margin-top:12px;padding:12px;border-left:4px solid var(--primary);background:var(--bg);border-radius:4px}
+  .hint{color:var(--muted);font-size:.9rem;margin-top:8px}
+  .actions{display:flex;gap:8px;justify-content:space-between;margin-top:16px;flex-wrap:wrap}
+  .flash{min-height:220px;display:flex;align-items:center;justify-content:center;text-align:center;padding:28px;cursor:pointer;font-size:1.15rem;user-select:none}
+  .flash.back{background:color-mix(in srgb,var(--primary) 12%,var(--card))}
+  .flash small{display:block;color:var(--muted);margin-bottom:8px;text-transform:uppercase;letter-spacing:.08em}
+  .score{font-size:2.4rem;font-weight:700;text-align:center;margin:8px 0}
+  .review-item{border-top:1px solid var(--border);padding:12px 0}
+  .tag{font-size:.8rem;font-weight:700;padding:2px 8px;border-radius:999px}
+  .tag.ok{background:color-mix(in srgb,var(--ok) 20%,transparent);color:var(--ok)}
+  .tag.bad{background:color-mix(in srgb,var(--bad) 20%,transparent);color:var(--bad)}
+  .error{color:var(--bad);margin-top:10px}
+  .hidden{display:none}
+  .hist-item{display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid var(--border);font-size:.95rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>⚡ QuizForge</h1>
+  <p class="sub">Turn any topic, notes or PDF into a quiz and flashcards.</p>
+
+  <!-- SETUP -->
+  <div class="card" id="setup">
+    <label for="topic">Topic</label>
+    <input id="topic" placeholder="e.g. Transformers and attention">
+    <label for="text">Or paste notes / a chapter</label>
+    <textarea id="text" placeholder="Paste study material here (optional)"></textarea>
+    <label for="file">Or upload a PDF / .txt / .md</label>
+    <input id="file" type="file" accept=".pdf,.txt,.md">
+    <div class="row">
+      <div>
+        <label for="num">Questions</label>
+        <select id="num"><option>3</option><option selected>5</option><option>8</option><option>10</option><option>15</option></select>
+      </div>
+      <div>
+        <label for="difficulty">Difficulty</label>
+        <select id="difficulty"><option>easy</option><option selected>medium</option><option>hard</option></select>
+      </div>
+    </div>
+    <div class="actions"><span></span><button class="primary" id="genBtn">Generate</button></div>
+    <div class="error" id="error"></div>
+  </div>
+
+  <!-- RESULT AREA -->
+  <div id="study" class="hidden">
+    <div class="tabs">
+      <button id="tabQuiz" class="active">Quiz</button>
+      <button id="tabCards">Flashcards</button>
+      <button id="newBtn" style="margin-left:auto">New quiz</button>
+    </div>
+    <div id="quizView"></div>
+    <div id="cardsView" class="hidden"></div>
+  </div>
+
+  <div class="card" id="historyCard">
+    <strong>Recent scores</strong>
+    <div id="history"></div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const state = { quiz: null, i: 0, score: 0, answers: [], answered: false, card: 0, flipped: false };
+
+/* ---------- helpers ---------- */
+function h(tag, props = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v);
+  }
+  for (const c of children.flat()) el.append(c instanceof Node ? c : document.createTextNode(c));
+  return el;
+}
+function show(el, on) { el.classList.toggle("hidden", !on); }
+
+/* ---------- generate ---------- */
+$("genBtn").addEventListener("click", async () => {
+  $("error").textContent = "";
+  const fd = new FormData();
+  fd.append("topic", $("topic").value);
+  fd.append("text", $("text").value);
+  fd.append("num_questions", $("num").value);
+  fd.append("difficulty", $("difficulty").value);
+  if ($("file").files[0]) fd.append("file", $("file").files[0]);
+
+  $("genBtn").disabled = true;
+  $("genBtn").textContent = "Generating…";
+  try {
+    const res = await fetch("/api/generate", { method: "POST", body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Something went wrong");
+    startQuiz(data);
+  } catch (e) {
+    $("error").textContent = e.message;
+  } finally {
+    $("genBtn").disabled = false;
+    $("genBtn").textContent = "Generate";
+  }
+});
+
+function startQuiz(quiz) {
+  Object.assign(state, { quiz, i: 0, score: 0, answers: [], answered: false, card: 0, flipped: false });
+  show($("setup"), false);
+  show($("study"), true);
+  showTab("quiz");
+  renderQuestion();
+  renderCard();
+}
+
+/* ---------- tabs ---------- */
+function showTab(name) {
+  $("tabQuiz").classList.toggle("active", name === "quiz");
+  $("tabCards").classList.toggle("active", name === "cards");
+  show($("quizView"), name === "quiz");
+  show($("cardsView"), name === "cards");
+}
+$("tabQuiz").onclick = () => showTab("quiz");
+$("tabCards").onclick = () => showTab("cards");
+$("newBtn").onclick = () => { show($("study"), false); show($("setup"), true); };
+
+/* ---------- quiz ---------- */
+function renderQuestion() {
+  const { quiz, i } = state;
+  const q = quiz.questions[i];
+  const root = $("quizView");
+  root.replaceChildren();
+  state.answered = false;
+
+  const hintEl = h("div", { class: "hint hidden" }, "💡 " + q.hint);
+  const explEl = h("div", { class: "expl hidden" }, q.explanation);
+  const nextBtn = h("button", { class: "primary hidden", onclick: next },
+    i === quiz.questions.length - 1 ? "See results" : "Next");
+  const hintBtn = h("button", { onclick: () => { show(hintEl, true); hintBtn.disabled = true; } }, "Hint");
+  if (!q.hint) hintBtn.classList.add("hidden");
+
+  const optButtons = q.options.map((text, idx) =>
+    h("button", { class: "opt", onclick: () => pick(idx, optButtons, explEl, nextBtn, hintBtn) },
+      String.fromCharCode(65 + idx) + ".  " + text));
+
+  root.append(
+    h("div", { class: "card" },
+      h("div", { class: "progress" }, h("div", { style: `width:${(i / quiz.questions.length) * 100}%` })),
+      h("div", { class: "meta" }, h("span", {}, `Question ${i + 1} of ${quiz.questions.length}`), h("span", {}, `Score: ${state.score}`)),
+      h("p", { class: "q" }, q.question),
+      ...optButtons, hintEl, explEl,
+      h("div", { class: "actions" }, hintBtn, nextBtn))
+  );
+}
+
+function pick(idx, buttons, explEl, nextBtn, hintBtn) {
+  if (state.answered) return;
+  state.answered = true;
+  const q = state.quiz.questions[state.i];
+  const correct = idx === q.answer_index;
+  if (correct) state.score++;
+  state.answers.push({ picked: idx, correct });
+  buttons.forEach((b, n) => {
+    b.disabled = true;
+    if (n === q.answer_index) b.classList.add("correct");
+    else if (n === idx) b.classList.add("wrong");
+  });
+  show(explEl, true);
+  show(nextBtn, true);
+  hintBtn.disabled = true;
+}
+
+function next() {
+  state.i++;
+  if (state.i < state.quiz.questions.length) renderQuestion();
+  else renderResults();
+}
+
+function renderResults() {
+  const { quiz, score, answers } = state;
+  const total = quiz.questions.length;
+  saveHistory(quiz.title, score, total);
+
+  const review = quiz.questions.map((q, n) => {
+    const a = answers[n];
+    return h("div", { class: "review-item" },
+      h("span", { class: "tag " + (a.correct ? "ok" : "bad") }, a.correct ? "Correct" : "Incorrect"),
+      h("p", { class: "q", style: "font-size:1rem;margin:8px 0 4px" }, `${n + 1}. ${q.question}`),
+      h("div", {}, "Correct answer: " + q.options[q.answer_index]),
+      a.correct ? "" : h("div", { class: "hint" }, "Your answer: " + q.options[a.picked]),
+      h("div", { class: "hint" }, q.explanation));
+  });
+
+  $("quizView").replaceChildren(
+    h("div", { class: "card" },
+      h("div", { class: "meta" }, h("span", {}, quiz.title)),
+      h("div", { class: "score" }, `${score} / ${total}`),
+      h("p", { style: "text-align:center;color:var(--muted)" }, `${Math.round((score / total) * 100)}% correct`),
+      h("div", { class: "actions", style: "justify-content:center" },
+        h("button", { class: "primary", onclick: () => startQuiz(state.quiz) }, "Retry"),
+        h("button", { onclick: () => showTab("cards") }, "Study flashcards"),
+        h("button", { onclick: downloadJSON }, "Download JSON")),
+      ...review));
+}
+
+/* ---------- flashcards ---------- */
+function renderCard() {
+  const { quiz, card, flipped } = state;
+  const q = quiz.questions[card];
+  const root = $("cardsView");
+  root.replaceChildren();
+
+  const face = flipped
+    ? h("div", {}, h("small", {}, "Answer"), h("strong", {}, q.options[q.answer_index]), h("p", { class: "hint" }, q.explanation))
+    : h("div", {}, h("small", {}, "Question"), q.question);
+
+  root.append(
+    h("div", { class: "meta" }, h("span", {}, `Card ${card + 1} of ${quiz.questions.length}`), h("span", {}, "Click the card to flip")),
+    h("div", { class: "card flash" + (flipped ? " back" : ""), onclick: () => { state.flipped = !state.flipped; renderCard(); } }, face),
+    h("div", { class: "actions" },
+      h("button", { onclick: () => step(-1) }, "← Previous"),
+      h("button", { onclick: shuffle }, "Shuffle"),
+      h("button", { onclick: () => step(1) }, "Next →")));
+}
+function step(d) {
+  const n = state.quiz.questions.length;
+  state.card = (state.card + d + n) % n;
+  state.flipped = false;
+  renderCard();
+}
+function shuffle() {
+  const qs = state.quiz.questions;
+  for (let i = qs.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [qs[i], qs[j]] = [qs[j], qs[i]];
+  }
+  state.card = 0;
+  state.flipped = false;
+  renderCard();
+}
+
+/* ---------- export + history ---------- */
+function downloadJSON() {
+  const blob = new Blob([JSON.stringify(state.quiz, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "quiz.json";
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+function saveHistory(title, score, total) {
+  try {
+    const list = JSON.parse(localStorage.getItem("quizforge_history") || "[]");
+    list.unshift({ title, score, total, date: new Date().toLocaleDateString() });
+    localStorage.setItem("quizforge_history", JSON.stringify(list.slice(0, 8)));
+  } catch (e) {}
+  renderHistory();
+}
+
+function renderHistory() {
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem("quizforge_history") || "[]"); } catch (e) {}
+  show($("historyCard"), list.length > 0);
+  $("history").replaceChildren(...list.map((r) =>
+    h("div", { class: "hist-item" }, h("span", {}, r.title), h("span", {}, `${r.score}/${r.total} · ${r.date}`))));
+}
+renderHistory();
+</script>
+</body>
+</html>
